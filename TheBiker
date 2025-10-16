@@ -1,0 +1,183 @@
+// Five Mini Bike Games - Single-file React app
+// Save as BikeGames.jsx and import into your React app (or replace App.jsx with this).
+// Controls vary per mini-game: instructions are shown in each game's panel.
+
+import React, { useRef, useEffect, useState } from 'react';
+
+export default function BikeGames() {
+  const [mode, setMode] = useState('stunt');
+
+  return (
+    <div className="p-4 min-h-screen bg-gradient-to-b from-sky-100 to-white">
+      <div className="max-w-4xl mx-auto">
+        <h1 className="text-3xl font-bold mb-3">Five Mini Bike Games</h1>
+        <div className="flex gap-2 mb-4">
+          <button className={`px-3 py-1 rounded ${mode==='stunt'? 'bg-indigo-600 text-white':'bg-gray-200'}`} onClick={()=>setMode('stunt')}>Stunt</button>
+          <button className={`px-3 py-1 rounded ${mode==='runner'? 'bg-indigo-600 text-white':'bg-gray-200'}`} onClick={()=>setMode('runner')}>Runner</button>
+          <button className={`px-3 py-1 rounded ${mode==='balance'? 'bg-indigo-600 text-white':'bg-gray-200'}`} onClick={()=>setMode('balance')}>Balance</button>
+          <button className={`px-3 py-1 rounded ${mode==='topdown'? 'bg-indigo-600 text-white':'bg-gray-200'}`} onClick={()=>setMode('topdown')}>Top-Down</button>
+          <button className={`px-3 py-1 rounded ${mode==='chaos'? 'bg-indigo-600 text-white':'bg-gray-200'}`} onClick={()=>setMode('chaos')}>Chaos</button>
+        </div>
+
+        <div className="border rounded p-3 bg-white shadow">
+          {mode==='stunt' && <StuntBike />}
+          {mode==='runner' && <ObstacleRunner />}
+          {mode==='balance' && <BalanceBike />}
+          {mode==='topdown' && <TopDownRace />}
+          {mode==='chaos' && <PhysicsChaos />}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ---------------- Stunt Bike ----------------
+function StuntBike(){
+  const canvasRef = useRef();
+  const [score,setScore]=useState(0);
+  useEffect(()=>{
+    const c=canvasRef.current; const ctx=c.getContext('2d');
+    let w= c.width = Math.floor(window.innerWidth*0.85);
+    let h= c.height = 360;
+    const bike = {x:120,y:h-80,vx:0,vy:0,angle:0,angVel:0,onGround:true};
+    let ramps=[{x:500,w:120,h:40},{x:900,w:160,h:60},{x:1400,w:100,h:30}];
+    let keys={jump:false,rotateL:false,rotateR:false};
+    function step(){
+      // physics
+      bike.vy+=0.6; bike.y+=bike.vy; bike.x+=2 + bike.vx; bike.angle += bike.angVel;
+      if(bike.y>h-80){ if(!bike.onGround){ // landed
+        bike.onGround=true; // score based on angle
+        const rot = Math.abs(((bike.angle%(Math.PI*2))+Math.PI*2)%(Math.PI*2));
+        const rotateScore = Math.max(0, Math.round(100 - Math.min(rot,Math.PI*2-rot)*50));
+        setScore(s=>s+rotateScore);
+        bike.angVel*=0.2; bike.angle=0; bike.vy=0; bike.y=h-80;
+      } else { bike.onGround=true; bike.y=h-80; bike.vy=0 }}
+      // input
+      if(keys.rotateL) bike.angVel -= 0.003;
+      if(keys.rotateR) bike.angVel += 0.003;
+      // jump if on ramp
+      if(keys.jump && bike.onGround){ bike.vy = -12; bike.onGround=false; }
+      // draw
+      ctx.clearRect(0,0,w,h);
+      ctx.fillStyle='#9fd3ff'; ctx.fillRect(0,0,w,h);
+      // ground
+      ctx.fillStyle='#444'; ctx.fillRect(0,h-40,w,40);
+      // ramps
+      ramps.forEach(r=>{ ctx.fillStyle='#b5651d'; ctx.fillRect(r.x - bike.x + 120, h-40 - r.h, r.w, r.h); });
+      // bike
+      ctx.save(); ctx.translate(120, bike.y); ctx.rotate(bike.angle);
+      ctx.fillStyle='#222'; ctx.fillRect(-30,10,60,8); ctx.beginPath(); ctx.arc(-12,34,18,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(28,34,18,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#ffcc66'; ctx.fillRect(8,-18,14,26);
+      ctx.restore();
+      ctx.fillStyle='#000'; ctx.fillText('Score: '+score,10,20);
+      ctx.fillText('Controls: Space to jump, A/D to rotate mid-air',10,40);
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    function kd(e){ if(e.code==='Space') keys.jump=true; if(e.key==='a') keys.rotateL=true; if(e.key==='d') keys.rotateR=true; }
+    function ku(e){ if(e.code==='Space') keys.jump=false; if(e.key==='a') keys.rotateL=false; if(e.key==='d') keys.rotateR=false; }
+    window.addEventListener('keydown',kd); window.addEventListener('keyup',ku);
+    return ()=>{ window.removeEventListener('keydown',kd); window.removeEventListener('keyup',ku); };
+  },[]);
+  return <div><canvas ref={canvasRef} style={{width:'100%',borderRadius:8}}/><div className='text-sm text-gray-600 mt-2'>Stunt: land with rotation to score. Space = jump, A/D rotate.</div></div>;
+}
+
+// ---------------- Obstacle Runner ----------------
+function ObstacleRunner(){
+  const canvasRef=useRef(); const [score,setScore]=useState(0);
+  useEffect(()=>{
+    const c=canvasRef.current, ctx=c.getContext('2d'); let w=c.width=Math.floor(window.innerWidth*0.85), h=c.height=320;
+    let player={x:100,y:h-80,w:50,h:34,vy:0,ground:true}; let obstacles=[]; let tick=0;
+    function spawn(){ obstacles.push({x:w+60,y:h-80- (Math.random()*40),w:30+Math.random()*40,h:30+Math.random()*40}); }
+    function step(){ tick++; if(tick%120===0) spawn(); // physics
+      player.vy+=0.8; player.y+=player.vy; if(player.y>h-80){ player.y=h-80; player.vy=0; player.ground=true; }
+      // move
+      obstacles.forEach(o=>o.x-=4);
+      obstacles = obstacles.filter(o=>o.x> -100);
+      // collision
+      for(let o of obstacles){ if(player.x<o.x+o.w && player.x+player.w>o.x && player.y<o.y+o.h && player.y+player.h>o.y){ // crash
+          // reset
+          obstacles=[]; setScore(0); tick=0; return;
+        }}
+      setScore(s=>s+1);
+      // draw
+      ctx.clearRect(0,0,w,h); ctx.fillStyle='#aee1ff'; ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#333'; ctx.fillRect(0,h-40,w,40);
+      obstacles.forEach(o=>{ ctx.fillStyle='#7b3f00'; ctx.fillRect(o.x,o.y,o.w,o.h); });
+      ctx.fillStyle='#222'; ctx.fillRect(player.x,player.y,player.w,player.h);
+      ctx.fillStyle='black'; ctx.fillText('Score: '+score,10,20); ctx.fillText('Jump with Space',10,40);
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    function kd(e){ if(e.code==='Space' && player.ground){ player.vy=-12; player.ground=false; } }
+    window.addEventListener('keydown',kd);
+    return ()=>window.removeEventListener('keydown',kd);
+  },[]);
+  return <div><canvas ref={canvasRef} style={{width:'100%',borderRadius:8}}/><div className='text-sm text-gray-600 mt-2'>Runner: Space to jump. Avoid obstacles and rack up score.</div></div>;
+}
+
+// ---------------- Balance Bike ----------------
+function BalanceBike(){
+  const canvasRef=useRef();
+  useEffect(()=>{
+    const c=canvasRef.current, ctx=c.getContext('2d'); let w=c.width=Math.floor(window.innerWidth*0.85), h=c.height=360;
+    let angle=0, angVel=0; let score=0; let alive=true;
+    function step(){ if(!alive) return; angVel += (Math.random()-0.5)*0.002; if(keys.left) angVel -= 0.01; if(keys.right) angVel += 0.01; angle += angVel; angVel *= 0.99; // draw
+      ctx.clearRect(0,0,w,h); ctx.fillStyle='#dff3ff'; ctx.fillRect(0,0,w,h);
+      ctx.fillStyle='#333'; ctx.fillRect(0,h-40,w,40);
+      ctx.save(); ctx.translate(180,h-60); ctx.rotate(angle); ctx.fillStyle='#222'; ctx.fillRect(-60,-8,120,10); ctx.beginPath(); ctx.arc(-38,22,18,0,Math.PI*2); ctx.fill(); ctx.beginPath(); ctx.arc(40,22,18,0,Math.PI*2); ctx.fill(); ctx.restore();
+      ctx.fillStyle='black'; ctx.fillText('Balance with A/D or ←/→. Keep angle near 0.',10,20);
+      if(Math.abs(angle)>1.2) { ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.fillRect(0,0,w,h); ctx.fillStyle='white'; ctx.fillText('TOPPLED! Reload page to retry',w/2-80,h/2); alive=false; }
+      requestAnimationFrame(step);
+    }
+    const keys={left:false,right:false}; function kd(e){ if(e.key==='a' || e.key==='A' || e.key==='ArrowLeft') keys.left=true; if(e.key==='d' || e.key==='D' || e.key==='ArrowRight') keys.right=true; } function ku(e){ if(e.key==='a' || e.key==='A' || e.key==='ArrowLeft') keys.left=false; if(e.key==='d' || e.key==='D' || e.key==='ArrowRight') keys.right=false; }
+    window.addEventListener('keydown',kd); window.addEventListener('keyup',ku);
+    requestAnimationFrame(step);
+    return ()=>{ window.removeEventListener('keydown',kd); window.removeEventListener('keyup',ku); };
+  },[]);
+  return <div><canvas ref={canvasRef} style={{width:'100%',borderRadius:8}}/><div className='text-sm text-gray-600 mt-2'>Balance: keep the bike upright. A/D or ←/→ to balance.</div></div>;
+}
+
+// ---------------- Top-Down Race ----------------
+function TopDownRace(){
+  const canvasRef=useRef();
+  useEffect(()=>{
+    const c=canvasRef.current, ctx=c.getContext('2d'); let w=c.width=600, h=c.height=420; let car={x:300,y:200,rot:0,speed:0};
+    const keys={up:false,down:false,left:false,right:false};
+    function step(){ if(keys.up) car.speed += 0.08; if(keys.down) car.speed -= 0.12; car.speed *= 0.98; if(keys.left) car.rot -= 0.04; if(keys.right) car.rot += 0.04; car.x += Math.cos(car.rot)*car.speed; car.y += Math.sin(car.rot)*car.speed; // bounds
+      if(car.x<20) car.x=20; if(car.x>w-20) car.x=w-20; if(car.y<20) car.y=20; if(car.y>h-20) car.y=h-20;
+      // draw
+      ctx.clearRect(0,0,w,h); ctx.fillStyle='#dfe7ff'; ctx.fillRect(0,0,w,h);
+      // track (simple)
+      ctx.fillStyle='#87a'; ctx.fillRect(50,50,w-100,h-100);
+      ctx.fillStyle='#444'; ctx.fillRect(car.x-14,car.y-8,28,16);
+      ctx.save(); ctx.translate(car.x,car.y); ctx.rotate(car.rot); ctx.fillStyle='#ffcc66'; ctx.fillRect(-10,-6,20,12); ctx.restore();
+      ctx.fillStyle='black'; ctx.fillText('Top-Down: Arrow keys to drive. Avoid walls.',10,14);
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    function kd(e){ if(e.key==='ArrowUp') keys.up=true; if(e.key==='ArrowDown') keys.down=true; if(e.key==='ArrowLeft') keys.left=true; if(e.key==='ArrowRight') keys.right=true; }
+    function ku(e){ if(e.key==='ArrowUp') keys.up=false; if(e.key==='ArrowDown') keys.down=false; if(e.key==='ArrowLeft') keys.left=false; if(e.key==='ArrowRight') keys.right=false; }
+    window.addEventListener('keydown',kd); window.addEventListener('keyup',ku);
+    return ()=>{ window.removeEventListener('keydown',kd); window.removeEventListener('keyup',ku); };
+  },[]);
+  return <div><canvas ref={canvasRef} style={{width:'100%',borderRadius:8}}/><div className='text-sm text-gray-600 mt-2'>Top-down: steer with arrow keys. Drifting optional.</div></div>;
+}
+
+// ---------------- Physics Chaos ----------------
+function PhysicsChaos(){
+  const canvasRef=useRef();
+  useEffect(()=>{
+    const c=canvasRef.current, ctx=c.getContext('2d'); let w=c.width=Math.floor(window.innerWidth*0.85), h=c.height=360;
+    let objects = [];
+    function spawn(){ objects.push({x:Math.random()*w,y:-20,vx:(Math.random()-0.5)*6, vy:Math.random()*2 + 2, r:8+Math.random()*18}); }
+    function step(){ if(Math.random()<0.06) spawn(); ctx.clearRect(0,0,w,h); ctx.fillStyle='#ffeeee'; ctx.fillRect(0,0,w,h); for(let o of objects){ o.vy += 0.3; o.x += o.vx; o.y += o.vy; if(o.y>h-40){ o.y=h-40; o.vy *= -0.5; o.vx *= 0.98; } ctx.beginPath(); ctx.arc(o.x,o.y,o.r,0,Math.PI*2); ctx.fillStyle='#'+Math.floor(Math.random()*16777215).toString(16); ctx.fill(); }
+      objects = objects.filter(o=>o.x>-100 && o.x<w+100);
+      ctx.fillStyle='black'; ctx.fillText('Chaos: watch objects bounce. Click to spawn many.',10,20);
+      requestAnimationFrame(step);
+    }
+    requestAnimationFrame(step);
+    c.addEventListener('click',()=>{ for(let i=0;i<10;i++) spawn(); });
+  },[]);
+  return <div><canvas ref={canvasRef} style={{width:'100%',borderRadius:8}}/><div className='text-sm text-gray-600 mt-2'>Chaos: click to unleash more objects. Pure mayhem.</div></div>;
+}
